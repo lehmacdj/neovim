@@ -233,7 +233,6 @@ local function get_locations(method, opts)
 
     if #all_items == 1 then
       local item = all_items[1]
-      local b = item.bufnr or vim.fn.bufadd(item.filename)
 
       -- Save position in jumplist
       vim.cmd("normal! m'")
@@ -241,21 +240,29 @@ local function get_locations(method, opts)
       local tagstack = { { tagname = tagname, from = from } }
       vim.fn.settagstack(vim.fn.win_getid(win), { items = tagstack }, 't')
 
-      vim.bo[b].buflisted = true
       local w = win
-      if opts.reuse_win and api.nvim_win_get_buf(w) ~= b then
-        w = vim.fn.bufwinid(b)
-        w = w >= 0 and w or vim.fn.win_findbuf(b)[1] or win
-        if w ~= win then
-          api.nvim_set_current_win(w)
+      if opts.reuse_win then
+        local b = item.bufnr or vim.fn.bufnr(item.filename)
+        if b ~= -1 and api.nvim_win_get_buf(w) ~= b then
+          w = vim.fn.bufwinid(b)
+          w = w >= 0 and w or vim.fn.win_findbuf(b)[1] or win
+          if w ~= win then
+            api.nvim_set_current_win(w)
+          end
         end
       end
-      api.nvim_win_set_buf(w, b)
-      api.nvim_win_set_cursor(w, { item.lnum, item.col - 1 })
-      vim._with({ win = w }, function()
-        -- Open folds under the cursor
-        vim.cmd('normal! zv')
-      end)
+
+      -- Use edit command which properly handles swap file prompts
+      -- even in async callback context. Wrap in pcall since the edit command
+      -- may throw E325 even after user responds to the prompt
+      local ok = pcall(vim.cmd.edit, { args = { item.filename }, bang = false })
+      if ok then
+        api.nvim_win_set_cursor(0, { item.lnum, item.col - 1 })
+        vim._with({ win = 0 }, function()
+          -- Open folds under the cursor
+          vim.cmd('normal! zv')
+        end)
+      end
       return
     end
     if opts.loclist then
